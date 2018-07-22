@@ -40,7 +40,7 @@ powered up!
 quick step by step to build your very own ArmBoy!
 
 1. download and print (3D printer required ofc) the case.
-![case top + bottom](https://github.com/CanadianCommander/armboy-kernel/blob/master/doc/CaseTopBottm.png)
+![case top + bottom](https://github.com/CanadianCommander/armboy-kernel/blob/master/doc/CaseTopBottom.png)
 case [bottom.stl](https://github.com/CanadianCommander/armboy-kernel/blob/master/doc/caseBottom.stl) - [top.stl](https://github.com/CanadianCommander/armboy-kernel/blob/master/doc/caseTop.stl).
 For the d-pad I used [PiGRRL 2 D-pad.stl](https://www.thingiverse.com/download:1997343).
 2. build button arrays (4 round push buttons and a 4 direction D-pad). For this task I recommend [perfboard](https://www.amazon.ca/ELEGOO-Prototype-Soldering-Compatible-Arduino/dp/B073173QL5/ref=sr_1_3?ie=UTF8&qid=1532217882&sr=8-3&keywords=perfboard). Just follow the wiring diagram, four active high switches with pull down resistors per board. Note, the bellow image shows dupont wires which are very space inefficient and can pose space challenges when putting the case together. I would recommend 30 or more AWG wire (.25 mm or less).
