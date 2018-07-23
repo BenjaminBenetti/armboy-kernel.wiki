@@ -44,7 +44,7 @@ The below image shows the basic orginization of the ArmBoy system. User applicat
 unable to directly communicate with hardware rather all such operations must move through system calls. Kernel
 modules, kernel core and hardware abstraction layer execute in the privileged context. Finally the memory map
 of the system is depicted.
-![Memory Map](https://github.com/CanadianCommander/armboy-kernel/blob/master/doc/highLevelArchitecture.pdf)
+![Memory Map](https://github.com/CanadianCommander/armboy-kernel/blob/master/doc/highLevelArchitecture.png)
 
 ### Execution modes on Cortex-M systems
 On Cortex-M based systems there are two execution modes and two privilege levels. The modes of execution are
