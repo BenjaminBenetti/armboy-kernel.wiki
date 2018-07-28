@@ -355,7 +355,7 @@ for(uint32_t i = 0; i < (fh->got_end  - fh->got_start)/4; i ++){
 
 ![Memory Map](https://github.com/CanadianCommander/armboy-kernel/blob/master/doc/kernelModuleMemory.png)
 
-**The memory layout of a fully loaded kernel module. Arrows indicate pointers. Ex jump_vector points in to the .text section and the .text section points to the .got**
+*The memory layout of a fully loaded kernel module. Arrows indicate pointers. Ex jump_vector points in to the .text section and the .text section points to the .got*
 
 #### Loading user applications.
 Loading user applications is very similar to loading kernel modules, though there are some differences. The first and most obvious difference is that user applications are not stored in flash memory. Rather, user applications are stored on disk (SD) or uploaded through the programming/debug port. Regardless of storage media the steps are the same:
@@ -368,4 +368,4 @@ Loading user applications is very similar to loading kernel modules, though ther
 
 ![Memory Map](https://github.com/CanadianCommander/armboy-kernel/blob/master/doc/applicationMemory.png)
 
-**The memory layout of a fully loaded user application. Arrows indicate pointers. Ex jump_vector points in to the .text section and the .text section points to the .got**
+*The memory layout of a fully loaded user application. Arrows indicate pointers. Ex jump_vector points in to the .text section and the .text section points to the .got*
