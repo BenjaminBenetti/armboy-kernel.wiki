@@ -366,6 +366,6 @@ Loading user applications is very similar to loading kernel modules, though ther
 4. update *.got* table to reflect the new location of the binary (SRAM). using same code as show in step 4. of "loading kernel modules".
 5. no need to set r9 (static base) because user applications are compiled with relative addressing instead of r9 addressing.
 
-![Memory Map](https://github.com/CanadianCommander/armboy-kernel/blob/master/doc/kernelModuleMemory.png)
+![Memory Map](https://github.com/CanadianCommander/armboy-kernel/blob/master/doc/applicationMemory.png)
 
 **The memory layout of a fully loaded user application. Arrows indicate pointers. Ex jump_vector points in to the .text section and the .text section points to the .got**
