@@ -177,20 +177,195 @@ To perform this switch, the kernel first initializes the application stack to ap
 
 - **Red:** These arrows show the special case path invoked when the SysTick IRQ is triggered during the handling of another exception (most likely a system call). First SysTick IRQ is triggered and executes as normal. however instead of continuing the switch to the kernel after SysTick IRQ finishes, execution returns to the IRQ that was being serviced before SysTick IRQ was raised. Said interrupt is given as much time as necessary to finish. When it and all other pending interrupts finish control is shifted to the PensSV handler and execution continues as normal.
 
-## Kernel Monitor
+## Dynamic Loading
+Dynamic loading is perhaps the most complex part of the system. There are two types of dynamic objects, kernel modules and user applications. User applications are intended to load and operate as independently from the OS as possible while kernel modules integrate as closely as possible with the OS (they must be compiled for the exact kernel core binary running on the system).
 
-# Dynamic Loader
+How does one execute a dynamic binary? Its not as easy as it at first appears, especially on Cortex-M style devices as they have no virtual address support (no MMU at all really). Due to this we must understand the format of a binary file and construct our own dynamically loadable format.
 
-## Kernel Modules
+### Whats In a Binary? (ELF)
+A binary file is much more than a list of machine code. It contains, machine code, program data, meta data, debugging data and all the information necessary to dynamically load the binary. You can explore this for your self by using `objdump` on an executable. For example here is a dump of the tetris.elf executable.
+`arm-none-eabi-objdump -h tetris.elf`
 
-## User Applications
+```
+tetris.elf:     file format elf32-littlearm
 
-# Standard Kernel Modules / Peripherals
+Sections:
+Idx Name          Size      VMA       LMA       File off  Algn
+  0 .text         00001af0  00000000  00000000  00000054  2**2
+                  CONTENTS, ALLOC, LOAD, CODE
+  1 .got.plt      0000000c  00001af0  00001af0  00001b44  2**2
+                  CONTENTS, ALLOC, LOAD, DATA
+  2 .got          00000004  00001afc  00001afc  00001b50  2**2
+                  CONTENTS, ALLOC, LOAD, DATA
+  3 .data         00000000  00001b00  00001b00  00001b54  2**0
+                  CONTENTS, ALLOC, LOAD, DATA
+  4 .bss          00000064  00001b00  00001b00  00001b54  2**2
+                  ALLOC
+  5 .comment      0000007e  00000000  00000000  00001b54  2**0
+                  CONTENTS, READONLY
+  6 .ARM.attributes 00000031  00000000  00000000  00001bd2  2**0
+                  CONTENTS, READONLY
+  7 .debug_frame  00000124  00000000  00000000  00001c04  2**2
+                  CONTENTS, READONLY, DEBUGGING
 
-## Input Driver
+```
+As you can see a binary is really composed of multiple sections. The important sections are:
+- 1 *.text*: This section contains the actual machine code of the application. In it you will see the code you wrote along with the code of any statically linked libraries.
+- 2 *.data*: This section contains any static data in your program. For example if you had, `printf("Hello World")` in your program, then the string "Hello World" would appear in the *.data* section. A quick side note on security, because people can sniff around in the *.data* section of binaries, never ever store sensitive information as static program data. Ex, `char * mySecretKey = "A352-BD52-GKB3-GEY9";` will be visible in the *.data* section of your binary.
+- 3 *.bss*: This section is a sort of place holder for zeroed out memory. This memory will be used by global objects. For example, `char stuff[100];`(outside function) will produce a section in the *.bss* of 100 Bytes of zero. Note the bss is a virtual section, so it does not really contain zeros rather it just contains the size of a continuous region of memory to be zeroed and allocated by the OS.
+- 4 *.got*: This is a key section for dynamic loading / relocation of binaries. this section is essentially a jump table. That is, it contains a list of addresses, where each address is the location of some piece of data. If we look in the *.got* section of the tetris file using, `arm-none-eabi-objdump -d -j .got tetris.elf ` we get:
+```
+00001afc <__got_start__>:
+    1afc:	00001b00 	.word	0x00001b00
+```
+The key thing to focus on is the number `00001b00`. This is the location of some piece of data. For this particular piece of data we can see that it is located at the start of the *.data* section (VMA address of *.data* is 00001b00).
 
-## Display Driver
+You can then issue commands such as `arm-none-eabi-objdump -d -j .text tetris.elf` to get the disassembly for
+the .text section (the section that contains the machine code).
 
-## Boot Module
+```
+00000910 <main>:
+     910:       e92d 43f0       stmdb   sp!, {r4, r5, r6, r7, r8, r9, lr}
+     914:       4b49            ldr     r3, [pc, #292]  ; (a3c <main+0x12c>)
+     916:       f5ad 5d04       sub.w   sp, sp, #8448   ; 0x2100
+     91a:       b083            sub     sp, #12
+     91c:       4848            ldr     r0, [pc, #288]  ; (a40 <main+0x130>)
+     91e:       f10d 0860       add.w   r8, sp, #96     ; 0x60
+     922:       ae05            add     r6, sp, #20
+     924:       9305            str     r3, [sp, #20]
+     926:       ab96            add     r3, sp, #600    ; 0x258
+     928:       aa07            add     r2, sp, #28
+     92a:       6073            str     r3, [r6, #4]
+     92c:       4641            mov     r1, r8
+     92e:       f60d 0348       addw    r3, sp, #2120   ; 0x848
+     932:       4478            add     r0, pc
+     934:       920c            str     r2, [sp, #48]   ; 0x30
+     936:       9308            str     r3, [sp, #32]
+     938:       f000 fc9a       bl      1270 <openFile>
+     93c:       b130            cbz     r0, 94c <main+0x3c>
+     93e:       4841            ldr     r0, [pc, #260]  ; (a44 <main+0x134>)
+     940:       af3e            add     r7, sp, #248    ; 0xf8
+     942:       4639            mov     r1, r7
+     944:       4478            add     r0, pc
+     946:       f000 fc93       bl      1270 <openFile>
+     94a:       b988            cbnz    r0, 970 <main+0x60>
+     94c:       2164            movs    r1, #100        ; 0x64
+     94e:       2532            movs    r5, #50 ; 0x32
+     950:       f04f 1428       mov.w   r4, #2621480    ; 0x280028
+...
+...
+...
+```
+The information of standard binary files will be cut down and used in a custom binary format for the ArmBoy system.
 
-## SD / File System Driver
+### Virtual Addressing
+All modern computers have a hardware component called an, Memory Management Unit (MMU). Such a unit is absent on Cortex-M systems and most embedded systems for that matter. The functionality of the MMU that would help with dynamic loading is its ability to translate memory accesses on the fly. For example, when the CPU requests memory address `0x0000001` the MMU can translate the request, without the CPUs knowledge, to the physical address `0x14154f0`. This creates the idea of Virtual Memory. Virtual Memory is the idea that the CPU "thinks" its operating on physical memory addresses but, it is really using translated memory address. Let us now think back to the binary format. Throughout the assembly we see memory specific operations, like loading registers with information from the *.data* section (address 00001b00). This is fine if the binary is run at memory address `0x0` but, if it where to be offset from zero by any amount (as it would in a OS environment) all the accesses would be come incorrect (because all sections moved but the access remain the same). To correct this issue, modern computers use the MMU to create a virtual address space. Such as space causes the program to "think" it is executing in a continues region of memory starting at `0x0` even though it is in all likely hood made up of fragmented memory regions throughout the physical address space. As the Cortex-M chips do not have an MMU a different and more complex approach must be taken.
+
+### ArmBoy Executable Format
+The ArmBoy executable format contains the, *.text*, *.data*, *.bss* and *.got* sections of a normal ELF executable plus, *.module_name*, *.binary_layout* and *.jump_vector* sections. The first section, *.module_name* is simply a string with the name of the module (60 chars max). It is only for kernel modules and is not present in user land binaries. The second of these sections describes the layout of the binary file. It is defined as:
+```
+  .section .binary_layout
+  .globl __binary_layout
+__binary_layout:
+  .long __text_start__ // <--- offset of .text section from start of file
+  .long __text_end__
+  .long __got_start__ // <--- offset of .got section from start of file
+  .long __got_end__
+  .long	__data_start__ // <--- offset of .data section from start of file
+  .long	__data_end__
+  .long __bss_start__ // <--- I think you can guess
+  .long __bss_end__
+  .long 0x400       /* !!! HEAP SIZE !!!  <--- Edit as you need */
+  .long 0x400       /* !!! STACK SIZE !!! <--- Edit as you need */
+  .size __binary_layout, . - __binary_layout
+```
+
+Immediately following that section is the *.jump_vector* list / section. The *.jump_vector* is a fixed size list (40) of jump vectors (function pointers) that binaries use to expose there functionality (yes yes I know fixed size bad... I'll fix it one day). Kernel modules uses these to expose there functionality while user applications just use the first vector to point to there main function. The jump table is defined as:
+```
+  .section .jump_vector
+  .align	2
+  .globl	__jump_vector
+__jump_vector:
+
+	/* jump vectors. replace Default_Handler with you handler as required*/
+  .long Default_Handler  // 0
+  .long Default_Handler
+  .long Default_Handler
+  .long Default_Handler
+  .long Default_Handler
+  .long Default_Handler
+  .long Default_Handler
+  .long Default_Handler
+  .long Default_Handler
+  .long Default_Handler // 10
+
+  .long Default_Handler // 11
+  .long Default_Handler
+...
+...
+...
+  .long Default_Handler
+  .long Default_Handler
+  .long Default_Handler // 40
+
+	.size	__jump_vector, . - __jump_vector
+```
+To expose a function simply replace `Default_Handler` with the name of the function you whish to expose.
+
+to be clear ArmBoy binaries are arranged as
+
+| kernel module | user application |
+|---------------|------------------|
+| .module_name  | NA               |
+| .binary_layout | .binary_layout  |
+| .jump_vector  | .jump_vector |
+| .text | .text|
+| .got | .got|
+| .data | .data|
+| .bss | .bss|
+
+### Loading ArmBoy Executable
+There are two different processes for loading executables, one for kernel modules and another for user applications.
+
+#### loading kernel modules
+Kernel modules reside in the flash memory of the micro controller. A kernel module can be uploaded to said flash by using the ArmBoy Flasher utility, `./abFlasher <binary file> <serial port>`. The steps for loading a module from flash are:
+1. Read the .binary_layout section of the binary. This tells the OS where the various parts of the binary are located and there size.
+2. Based on step 1. allocate memory in the dynamic memory area big enough to hold the *.data*, *.bss*, *.got* and heap of the kernel module.
+3. copy the *.got*, *.data* and *.bss* sections, in that order, in to the newly allocated memory region. Additionally zero out the *.bss* section if present.
+4. update the *.got* table to reflect the new location of binary data. mainly that, *.data* and *.bss* reside in SRAM while *.text* is located in the FLASH.
+```
+for(uint32_t i = 0; i < (fh->got_end  - fh->got_start)/4; i ++){
+    if(*(wGot + i) < FUNCTION_BASE_ADDR){
+      if(*(wGot + i) < fh->text_end){
+        //address is pointing in to .text section update to point at new FLASH address
+        *(wGot + i) = *(wGot + i) + (uint32_t)textAddr;
+      }
+      else{
+        //address is pointing to .data/.bss section update to point at new SRAM address
+        *(wGot + i) = (*(wGot + i) - fh->got_start) + (uint32_t)gotAddress;
+      }
+    }
+    else {
+      // FUNCTIONS at address > FUNCTION_BASE_ADDR are functions inside the kernel core. as such they
+      // need no relocation
+    }
+  }
+```
+5. when calling any function in this kernel module set r9 (known as the static base) to the address of the *.got* table in SRAM.
+
+![Memory Map](https://github.com/CanadianCommander/armboy-kernel/blob/master/doc/kernelModuleMemory.png)
+
+**The memory layout of a fully loaded kernel module. Arrows indicate pointers. Ex jump_vector points in to the .text section and the .text section points to the .got**
+
+#### Loading user applications.
+Loading user applications is very similar to loading kernel modules, though there are some differences. The first and most obvious difference is that user applications are not stored in flash memory. Rather, user applications are stored on disk (SD) or uploaded through the programming/debug port. Regardless of storage media the steps are the same:
+
+1. Allocate dynamic memory large enough to hold the entire binary. Copy the binary from the storage medium to the allocated memory.
+2. Read the .binary_layout section of the binary. This tells the OS where the various parts of the binary are located and there size.
+3. Unlike kernel modules, no individual sections need to be relocated.
+4. update *.got* table to reflect the new location of the binary (SRAM). using same code as show in step 4. of "loading kernel modules".
+5. no need to set r9 (static base) because user applications are compiled with relative addressing instead of r9 addressing.
+
+![Memory Map](https://github.com/CanadianCommander/armboy-kernel/blob/master/doc/kernelModuleMemory.png)
+
+**The memory layout of a fully loaded user application. Arrows indicate pointers. Ex jump_vector points in to the .text section and the .text section points to the .got**
